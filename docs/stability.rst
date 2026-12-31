@@ -8,11 +8,13 @@ and may change in any release.
 Stable
 ------
 
-* **CLI**: the commands ``svdoc <file>``, ``svdoc build``, ``svdoc hierarchy``
+* **CLI**: the commands ``svdoc <file>``, ``svdoc build``, ``svdoc hierarchy``,
+  ``svdoc check``
   and their documented flags (``--out``, ``--fix``, ``--diagrams``,
   ``--include-dir``, ``--out-dir``, ``--format``, ``--no-diagrams``,
-  ``--strict``, ``--out-file``, ``--max-depth``). Exit status: non-zero on
-  error.
+  ``--strict``, ``--out-file``, ``--max-depth``, ``--only``, ``--coverage``).
+  Exit status: non-zero on error; ``check`` exits 1 for undocumented items and
+  2 for files that do not parse.
 * **Python API** (documented in :doc:`api`): ``parse_module``,
   ``parse_interface``, ``parse_package``, ``parse_class``, ``parse_file``,
   ``resolve_types``, ``build_hierarchy``, ``fix_file``, ``build_site``, the

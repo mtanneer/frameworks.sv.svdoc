@@ -3,6 +3,24 @@
 All notable changes to this project are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.1.0] - 2026-12-31
+
+### Added
+- `svdoc check <files...>`: read-only list of every construct, port, parameter,
+  signal, modport, typedef member, subroutine, argument and class property
+  without a doc comment; exits 1 if any, 2 if a file does not parse.
+  `--only GLOB` limits the paths, `--coverage` prints the documented
+  percentage (#46)
+- Interface nets (`wire w;`) are now listed with the signals
+
+### Fixed
+- A comment on the line *after* an item (e.g. a section banner) is no longer
+  taken as that item's trailing doc
+- A typedef, modport or other construct no longer takes the previous item's
+  `///<` comment as its own doc
+- Every name in `logic a, b;`, struct fields and `parameter A = 1, B = 2` is
+  documented, not just the first; `modport a(...), b(...);` keeps both
+
 ## [1.0.0] - 2026-11-15
 
 First stable release. The public CLI, Python API and IR schema are now
