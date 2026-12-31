@@ -80,11 +80,11 @@ def _clean(text: str) -> str:
 
 def _leading_doc(node) -> str | None:
     """A node's own doc comment is the LAST block/line comment in its leading
-    trivia -- an earlier one may belong to a preceding sibling's trailing
-    ///< comment (see _trailing_doc), so take the one closest to the node."""
+    trivia, ignoring ``///<`` comments, which belong to the *previous* item
+    (see _trailing_doc)."""
     doc = None
     for t in node.getFirstToken().trivia:
-        if t.kind in _DOC_KINDS:
+        if t.kind in _DOC_KINDS and not t.getRawText().startswith("///<"):
             doc = t.getRawText()
     return _clean(doc) if doc else None
 
@@ -99,12 +99,24 @@ def _type_str(node) -> str:
 
 def _trailing_doc(next_node) -> str | None:
     """Doxygen ///< trailing comments attach as leading trivia on the *next*
-    item in the list (see Phase 0 spike findings in PLAN.md)."""
+    item in the list (see Phase 0 spike findings in PLAN.md). Only a comment
+    on the same line counts: one after a line break (e.g. a section banner)
+    is not the previous item's doc."""
     tok = next_node.getFirstToken() if hasattr(next_node, "getFirstToken") else next_node
     for t in tok.trivia:
         if t.kind == pyslang.parsing.TriviaKind.LineComment:
             return _clean(t.getRawText())
+        if t.kind == pyslang.parsing.TriviaKind.EndOfLine:
+            break
     return None
+
+
+def _declarator_docs(declarators, next_node) -> list:
+    """``(declarator, doc)`` for every name in one declaration (``logic a, b;``).
+    Each takes its own trailing comment, else the one ending the declaration."""
+    names = [d for d in declarators if hasattr(d, "name")]
+    last = _trailing_doc(next_node)
+    return [(d, (_trailing_doc(names[i + 1]) if i + 1 < len(names) else None) or last) for i, d in enumerate(names)]
 
 
 def _parse_params(header) -> list:
@@ -114,15 +126,15 @@ def _parse_params(header) -> list:
     decls = [d for d in header.parameters.declarations if d.kind == pyslang.syntax.SyntaxKind.ParameterDeclaration]
     for i, d in enumerate(decls):
         next_node = decls[i + 1] if i + 1 < len(decls) else header.parameters.closeParen
-        declarator = d.declarators[0]
-        params.append(
-            Param(
-                name=declarator.name.valueText,
-                type=_type_str(d.type),
-                default=_type_str(declarator.initializer.expr) if declarator.initializer else None,
-                doc=_trailing_doc(next_node),
+        for declarator, doc in _declarator_docs(d.declarators, next_node):
+            params.append(
+                Param(
+                    name=declarator.name.valueText,
+                    type=_type_str(d.type),
+                    default=_type_str(declarator.initializer.expr) if declarator.initializer else None,
+                    doc=doc,
+                )
             )
-        )
     return params
 
 
@@ -181,7 +193,10 @@ def parse_module(path: str, include_dirs: list | None = None) -> ModuleDoc:
     if syntax_errors(tree):
         raise ValueError(f"parse errors in {path}: {diag_text(tree)}")
 
-    mod = _find_declaration(tree, pyslang.syntax.SyntaxKind.ModuleDeclaration)
+    return _module_doc(_find_declaration(tree, pyslang.syntax.SyntaxKind.ModuleDeclaration))
+
+
+def _module_doc(mod) -> ModuleDoc:
     header = mod.header
     return ModuleDoc(
         name=header.name.valueText,
@@ -425,7 +440,10 @@ def parse_interface(path: str, include_dirs: list | None = None) -> InterfaceDoc
     if syntax_errors(tree):
         raise ValueError(f"parse errors in {path}: {diag_text(tree)}")
 
-    iface = _find_declaration(tree, pyslang.syntax.SyntaxKind.InterfaceDeclaration)
+    return _interface_doc(_find_declaration(tree, pyslang.syntax.SyntaxKind.InterfaceDeclaration))
+
+
+def _interface_doc(iface) -> InterfaceDoc:
     header = iface.header
     doc = InterfaceDoc(
         name=header.name.valueText,
@@ -437,33 +455,30 @@ def parse_interface(path: str, include_dirs: list | None = None) -> InterfaceDoc
     members = list(iface.members)
     for i, m in enumerate(members):
         next_node = members[i + 1] if i + 1 < len(members) else iface.endmodule
-        if m.kind == pyslang.syntax.SyntaxKind.DataDeclaration:
-            declarator = m.declarators[0]
-            doc.signals.append(
-                Signal(
-                    name=declarator.name.valueText,
-                    type=_type_str(m.type),
-                    doc=_trailing_doc(next_node),
-                )
-            )
+        if m.kind in (pyslang.syntax.SyntaxKind.DataDeclaration, pyslang.syntax.SyntaxKind.NetDeclaration):
+            type_str = _type_str(m.type)
+            if m.kind == pyslang.syntax.SyntaxKind.NetDeclaration:
+                type_str = f"{m.netType.valueText} {type_str}".strip()
+            for d, ddoc in _declarator_docs(m.declarators, next_node):
+                doc.signals.append(Signal(name=d.name.valueText, type=type_str, doc=ddoc))
         elif m.kind == pyslang.syntax.SyntaxKind.ModportDeclaration:
-            item = m.items[0]
-            modport = Modport(name=item.name.valueText, doc=_leading_doc(m))
-            raw_groups = [g for g in item.ports.ports if hasattr(g, "direction")]
-            for j, g in enumerate(raw_groups):
-                group_next = raw_groups[j + 1] if j + 1 < len(raw_groups) else item.ports.closeParen
-                # g.ports is comma-interleaved (ModportNamedPort nodes plus
-                # comma tokens) when a direction covers multiple signals
-                # (e.g. "input a, b, c") -- filter to named-port nodes only.
-                signal_names = [p.name.valueText for p in g.ports if hasattr(p, "name")]
-                modport.port_groups.append(
-                    ModportPortGroup(
-                        direction=g.direction.valueText,
-                        signals=signal_names,
-                        doc=_trailing_doc(group_next),
+            for item in (x for x in m.items if hasattr(x, "name")):
+                modport = Modport(name=item.name.valueText, doc=_leading_doc(m))
+                raw_groups = [g for g in item.ports.ports if hasattr(g, "direction")]
+                for j, g in enumerate(raw_groups):
+                    group_next = raw_groups[j + 1] if j + 1 < len(raw_groups) else item.ports.closeParen
+                    # g.ports is comma-interleaved (ModportNamedPort nodes plus
+                    # comma tokens) when a direction covers multiple signals
+                    # (e.g. "input a, b, c") -- filter to named-port nodes only.
+                    signal_names = [p.name.valueText for p in g.ports if hasattr(p, "name")]
+                    modport.port_groups.append(
+                        ModportPortGroup(
+                            direction=g.direction.valueText,
+                            signals=signal_names,
+                            doc=_trailing_doc(group_next),
+                        )
                     )
-                )
-            doc.modports.append(modport)
+                doc.modports.append(modport)
 
     return doc
 
@@ -491,13 +506,8 @@ def _parse_struct_fields(struct_type) -> list:
     fields = []
     for i, f in enumerate(raw):
         next_node = raw[i + 1] if i + 1 < len(raw) else struct_type.closeBrace
-        fields.append(
-            StructField(
-                name=f.declarators[0].name.valueText,
-                type=_type_str(f.type),
-                doc=_trailing_doc(next_node),
-            )
-        )
+        for d, doc in _declarator_docs(f.declarators, next_node):
+            fields.append(StructField(name=d.name.valueText, type=_type_str(f.type), doc=doc))
     return fields
 
 
@@ -548,7 +558,10 @@ def parse_package(path: str, include_dirs: list | None = None) -> PackageDoc:
     if syntax_errors(tree):
         raise ValueError(f"parse errors in {path}: {diag_text(tree)}")
 
-    pkg = _find_declaration(tree, pyslang.syntax.SyntaxKind.PackageDeclaration)
+    return _package_doc(_find_declaration(tree, pyslang.syntax.SyntaxKind.PackageDeclaration))
+
+
+def _package_doc(pkg) -> PackageDoc:
     doc = PackageDoc(name=pkg.header.name.valueText, doc=_leading_doc(pkg))
 
     members = list(pkg.members)
@@ -593,16 +606,6 @@ def parse_package(path: str, include_dirs: list | None = None) -> PackageDoc:
     return doc
 
 
-def _class_leading_doc(node) -> str | None:
-    """Like :func:`_leading_doc` but ignores ``///<`` comments, which belong
-    to the *previous* item (see :func:`_trailing_doc`)."""
-    doc = None
-    for t in node.getFirstToken().trivia:
-        if t.kind in _DOC_KINDS and not t.getRawText().startswith("///<"):
-            doc = t.getRawText()
-    return _clean(doc) if doc else None
-
-
 def _parse_class_params(cls) -> list:
     if not cls.parameters:
         return []
@@ -633,7 +636,7 @@ def _parse_class_node(cls) -> ClassDoc:
     sk = pyslang.syntax.SyntaxKind
     doc = ClassDoc(
         name=cls.name.valueText,
-        doc=_class_leading_doc(cls),
+        doc=_leading_doc(cls),
         extends=_type_str(cls.extendsClause.baseName) if cls.extendsClause else None,
         is_virtual=cls.virtualOrInterface is not None and cls.virtualOrInterface.valueText == "virtual",
         params=_parse_class_params(cls),
@@ -645,7 +648,7 @@ def _parse_class_node(cls) -> ClassDoc:
         if m.kind == sk.ClassPropertyDeclaration and m.declaration.kind == sk.DataDeclaration:
             d = m.declaration
             # trailing ///< on the next item wins, else the item's own leading doc
-            pdoc = _trailing_doc(next_node) or _class_leading_doc(m)
+            pdoc = _trailing_doc(next_node) or _leading_doc(m)
             for dr in d.declarators:
                 if not hasattr(dr, "name"):  # comma tokens interleave with declarators
                     continue
@@ -655,7 +658,7 @@ def _parse_class_node(cls) -> ClassDoc:
         elif m.kind == sk.ClassMethodDeclaration:
             d = m.declaration
             sub = _parse_subroutine(d, "function" if d.kind == sk.FunctionDeclaration else "task")
-            sub.doc = _class_leading_doc(m)
+            sub.doc = _leading_doc(m)
             sub.qualifiers = quals
             doc.methods.append(sub)
         elif m.kind == sk.ClassMethodPrototype:
@@ -664,7 +667,7 @@ def _parse_class_node(cls) -> ClassDoc:
             doc.methods.append(
                 Subroutine(
                     name=str(p.name).strip(),
-                    doc=_class_leading_doc(m),
+                    doc=_leading_doc(m),
                     kind=kind,
                     return_type=_type_str(p.returnType) if kind == "function" else None,
                     args=_parse_subroutine_args(p.portList),
@@ -687,3 +690,19 @@ def parse_class(path: str, include_dirs: list | None = None) -> ClassDoc:
     if syntax_errors(tree):
         raise ValueError(f"parse errors in {path}: {diag_text(tree)}")
     return _parse_class_node(_find_declaration(tree, pyslang.syntax.SyntaxKind.ClassDeclaration))
+
+
+def _parse_all(path: str, include_dirs: list | None = None) -> list:
+    """Docs for *every* top-level construct in ``path`` (``parse_file`` returns
+    only the first). Empty if the file has none."""
+    tree = pyslang.syntax.SyntaxTree.fromFile(path, _source_manager(include_dirs))
+    if syntax_errors(tree):
+        raise ValueError(f"parse errors in {path}: {diag_text(tree)}")
+    sk = pyslang.syntax.SyntaxKind
+    parsers = {
+        sk.ModuleDeclaration: _module_doc,
+        sk.InterfaceDeclaration: _interface_doc,
+        sk.PackageDeclaration: _package_doc,
+        sk.ClassDeclaration: _parse_class_node,
+    }
+    return [parsers[m.kind](m) for m in tree.root.members if m.kind in parsers]

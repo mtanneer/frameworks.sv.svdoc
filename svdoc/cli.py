@@ -3,11 +3,13 @@ writes a file; `svdoc build <files...>` writes a multi-page linked HTML site.
 """
 
 import argparse
+import fnmatch
 import pathlib
 import sys
 
 from . import render_diagram, render_html, render_md
 from .build import build_site
+from .check import check_files
 from .fixer import fix_file
 from .ir import ClassDoc, InterfaceDoc, ModuleDoc, PackageDoc
 from .parser import build_hierarchy, parse_file, resolve_types
@@ -71,6 +73,49 @@ def _run_build(args):
         args.files, args.out_dir, args.include_dir, args.format, not args.no_diagrams, strict=args.strict
     )
     print(f"wrote site at {index_path}")
+
+
+def _run_check(args):
+    paths = [p for p in args.files if not args.only or any(fnmatch.fnmatch(p, g) for g in args.only)]
+    if not paths:
+        sys.exit(f"svdoc check: no file matches --only {' '.join(args.only)}")
+    missing, total, errors = check_files(paths, args.include_dir)
+    for path, kind, name in missing:
+        print(f"{path}: undocumented {kind} {name}")
+    for e in errors:
+        print(f"svdoc check: {e}", file=sys.stderr)
+    print(f"{len(missing)} undocumented item(s) in {len(paths)} file(s)")
+    if args.coverage:
+        percent = 100.0 * (total - len(missing)) / total if total else 100.0
+        print(f"coverage: {percent:.1f}% ({total - len(missing)}/{total} documented)")
+    if errors:
+        sys.exit(2)
+    if missing:
+        sys.exit(1)
+
+
+def _check_parser():
+    ap = argparse.ArgumentParser(
+        prog="svdoc check",
+        description="List undocumented items without changing anything. "
+        "Exit status: 0 all documented, 1 something is undocumented, 2 a file could not be parsed.",
+    )
+    ap.add_argument("files", nargs="+", help=".sv files to check")
+    ap.add_argument(
+        "--only",
+        action="append",
+        default=[],
+        metavar="GLOB",
+        help="check only the given files whose path matches (repeatable)",
+    )
+    ap.add_argument("--coverage", action="store_true", help="also print the percentage of documented items")
+    ap.add_argument(
+        "--include-dir",
+        action="append",
+        default=[],
+        help="directory to search for `include targets not alongside the including file (repeatable)",
+    )
+    return ap
 
 
 def _run_hierarchy(args):
@@ -194,6 +239,10 @@ def main(argv=None):
     if argv and argv[0] == "build":
         args = _build_parser().parse_args(argv[1:])
         _run_build(args)
+        return
+
+    if argv and argv[0] == "check":
+        _run_check(_check_parser().parse_args(argv[1:]))
         return
 
     if argv and argv[0] == "hierarchy":

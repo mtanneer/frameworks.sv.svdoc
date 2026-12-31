@@ -55,6 +55,12 @@ svdoc my_module.sv my_package.sv --out html
 svdoc my_module.sv --fix
 # (--include-dir works with --fix too, for `include targets outside the file's directory)
 
+# CI gate: list everything without a doc comment, change nothing
+# (exit 1 if anything is undocumented, 2 if a file does not parse; TODO stubs
+# count as undocumented)
+svdoc check src/*.sv --include-dir include --coverage
+svdoc check src/*.sv --only 'src/core/*'   # check just the matching paths
+
 # build a full linked HTML site from many files (any directory layout)
 svdoc build my_module.sv my_interface.sv my_package.sv --out-dir site/
 

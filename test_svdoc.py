@@ -10,6 +10,7 @@ import tempfile
 import pytest
 
 from svdoc.build import build_site
+from svdoc.cli import main
 from svdoc.fixer import fix_file
 from svdoc.parser import (
     build_hierarchy,
@@ -927,3 +928,66 @@ def test_build_site_skips_bad_files_and_name_collisions(tmp_path):
 
     with pytest.raises(ValueError):
         build_site([str(prog)], str(tmp_path / "out2"), strict=True)
+
+
+def test_check_lists_every_gap_and_sets_exit_status(tmp_path, capsys):
+    """#46: every construct in a file, every name in a declaration; placeholders,
+    the previous item's ///< and a section banner on the next line do not count."""
+    f = tmp_path / "a.sv"
+    f.write_text(
+        """\
+package p;
+    typedef logic a_t;  ///< documented
+    typedef enum {
+        A  ///< a
+    } e_t;
+endpackage
+
+/** @brief TODO */
+interface i;
+    logic x;
+    // --- section ---
+    logic y, z;  ///< both
+    wire w;
+    modport m (input x), n (input y);
+endinterface
+
+/** @brief Documented. */
+module top #(parameter int A = 1, B = 2  ///< b
+) (
+    input logic clk  ///< c
+);
+endmodule
+"""
+    )
+    with pytest.raises(SystemExit) as e:
+        main(["check", str(f), "--coverage"])
+    out = capsys.readouterr().out
+    assert e.value.code == 1
+    gaps = {line.split(": undocumented ")[1] for line in out.splitlines() if ": undocumented " in line}
+    assert gaps == {
+        "package p",
+        "typedef p.e_t",
+        "interface i",
+        "signal i.x",
+        "signal i.w",
+        "modport i.m",
+        "modport i.n",
+    }
+    assert "coverage: " in out
+
+
+def test_check_exit_status_only_and_parse_errors(tmp_path, capsys):
+    good = tmp_path / "good.sv"
+    good.write_text("/** @brief g */\nmodule good;\nendmodule\n")
+    bad = tmp_path / "bad.sv"
+    bad.write_text("module bad(; endmodule\n")
+
+    main(["check", str(good)])  # returns: exit status 0
+    main(["check", str(good), str(bad), "--only", "*good.sv"])
+    with pytest.raises(SystemExit) as e:
+        main(["check", str(good), str(bad)])
+    assert e.value.code == 2
+    assert "bad.sv" in capsys.readouterr().err
+    with pytest.raises(SystemExit):
+        main(["check", str(good), "--only", "nothing*"])
