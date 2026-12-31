@@ -3,6 +3,14 @@
 All notable changes to this project are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.2.0] - 2026-12-31
+
+### Added
+- `svdoc inject <md files...> --src <sv files...>`: fills
+  `<!-- svdoc:begin NAME SECTION -->` regions of hand-written Markdown with a
+  ports or parameters table, or a symbol or hierarchy diagram. `--check`
+  writes nothing and exits 1 when a region is out of date (#47)
+
 ## [1.1.0] - 2026-12-31
 
 ### Added
