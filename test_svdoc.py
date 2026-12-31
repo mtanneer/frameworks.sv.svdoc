@@ -412,7 +412,8 @@ def test_build_site_markdown_cross_links():
         index = build_site([a, b], out, fmt="md")
         assert index.endswith("index.md")
         idx = pathlib.Path(index).read_text()
-        assert "[[top]]" in idx and "[[my_if]]" in idx
+        assert "- Module: [top](top.md)" in idx and "- Interface: [my_if](my_if.md)" in idx
+        assert "[[" not in idx
         assert "[`my_if::dut`](my_if.md#dut)" in pathlib.Path(out, "top.md").read_text()
         assert "### `dut`" in pathlib.Path(out, "my_if.md").read_text()
 
@@ -1030,6 +1031,24 @@ def test_inject_errors_write_nothing(tmp_path, body):
         main(["inject", str(good), str(bad), "--src", str(src)])
     assert e.value.code == 2
     assert good.read_text() == "<!-- svdoc:begin m ports -->\n<!-- svdoc:end -->\n"
+
+
+def test_markdown_site_reads_well_on_github(tmp_path):
+    """#48: index grouped by source folder; no literal Doxygen tags, no broken table rows."""
+    a, b = tmp_path / "rtl" / "a" / "m.sv", tmp_path / "rtl" / "b" / "p.sv"
+    a.parent.mkdir(parents=True)
+    b.parent.mkdir(parents=True)
+    a.write_text("/** @brief Mod. */\nmodule m (\n    input logic x  ///< either a|b\n);\nendmodule\n")
+    b.write_text(
+        "package p;\n    /**\n     * @brief F.\n     * @param v the value\n     * @return v\n     */\n"
+        "    function int f(int v);\n        return v;\n    endfunction\nendpackage\n"
+    )
+    build_site([str(a), str(b)], str(tmp_path / "out"), fmt="md", diagrams=False)
+    index = (tmp_path / "out" / "index.md").read_text()
+    assert "## a\n\n- Module: [m](m.md)" in index and "## b\n\n- Package: [p](p.md)" in index
+    page = (tmp_path / "out" / "m.md").read_text()
+    assert "@brief" not in page and "\nMod.\n" in page and "either a\\|b |" in page
+    assert "F.\n- `v`: the value\nReturns: v" in (tmp_path / "out" / "p.md").read_text()
 
 
 def test_check_exit_status_only_and_parse_errors(tmp_path, capsys):

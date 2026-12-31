@@ -4,6 +4,7 @@ avoids the relative-path problem of generating standalone pages into
 whatever directories the source files happen to live in.
 """
 
+import os
 import pathlib
 import re
 import warnings
@@ -43,6 +44,15 @@ _KIND_LABELS = {
 }
 
 
+def _source_folders(paths: list) -> list:
+    """Each path's folder relative to the folder common to all of them."""
+    folders = [os.path.dirname(os.path.abspath(p)) for p in paths]
+    if not folders:
+        return []
+    root = os.path.commonpath(folders)
+    return [os.path.basename(root) if f == root else pathlib.Path(os.path.relpath(f, root)).as_posix() for f in folders]
+
+
 def build_site(
     paths: list,
     out_dir: str,
@@ -66,7 +76,7 @@ def build_site(
         shared ``include/`` directory separate from per-module source dirs).
     :param fmt: ``"html"`` (default) or ``"md"``. Markdown mode writes
         ``<name>.md`` pages cross-linked by relative links plus an
-        ``index.md`` of ``[[wikilinks]]`` (Obsidian-friendly).
+        ``index.md`` grouped by source folder.
     :param diagrams: Embed a module symbol diagram in every module page, plus
         an instance-hierarchy diagram for modules that instantiate others
         (Mermaid; ``False`` to opt out).
@@ -116,11 +126,16 @@ def build_site(
         return renderers[type(doc)](doc)
 
     if fmt == "md":
-        md = ["# svdoc site", ""]
-        for doc in sorted(docs, key=lambda d: (_KIND_LABELS[type(d)], d.name)):
-            name = _safe_page_name(doc.name)
+        md = ["# svdoc site"]
+        current = None
+        folders = zip(docs, _source_folders(paths), strict=True)
+        entries = ((f, _KIND_LABELS[type(d)], _safe_page_name(d.name), d) for d, f in folders)
+        for folder, label, name, doc in sorted(entries, key=lambda e: e[:3]):
+            if folder != current:
+                md += ["", f"## {folder}", ""]
+                current = folder
             (out / f"{name}.md").write_text(render_doc(doc, _MD_RENDERERS))
-            md.append(f"- {_KIND_LABELS[type(doc)]}: [[{name}]]")
+            md.append(f"- {label}: [{name}]({name}.md)")
         index_path = out / "index.md"
         index_path.write_text("\n".join(md) + "\n")
         return str(index_path)

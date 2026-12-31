@@ -68,7 +68,8 @@ svdoc inject README.md docs/*.md --src src/*.sv --include-dir include --check  #
 # build a full linked HTML site from many files (any directory layout)
 svdoc build my_module.sv my_interface.sv my_package.sv --out-dir site/
 
-# same, but cross-linked Markdown pages + index.md of [[wikilinks]] (Obsidian)
+# same, but Markdown pages with relative links (GitHub, Obsidian) and an
+# index.md grouped by source folder
 svdoc build my_module.sv my_interface.sv my_package.sv --out-dir site/ --format md
 
 # build embeds Mermaid diagrams in module pages by default; opt out with
