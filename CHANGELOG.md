@@ -3,6 +3,19 @@
 All notable changes to this project are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.4.0] - 2026-12-31
+
+### Added
+- `svdoc hierarchy --exclude GLOB` leaves out matching modules and their
+  subtrees; `--param NAME=VALUE` and `--define NAME[=VALUE]` elaborate the top
+  in one configuration. Same as `exclude=`, `param=`, `define=` and
+  `max-depth=` on an `inject` hierarchy marker, and as new `params`,
+  `defines`, `exclude` arguments of `build_hierarchy` (#49)
+
+### Fixed
+- `svdoc hierarchy` prints an error message instead of a traceback for a
+  parse error or unknown top module
+
 ## [1.3.0] - 2026-12-31
 
 ### Changed

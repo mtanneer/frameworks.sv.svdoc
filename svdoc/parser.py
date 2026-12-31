@@ -2,6 +2,7 @@
 Phase 2 (interfaces/modports).
 """
 
+import fnmatch
 import re
 
 import pyslang
@@ -387,7 +388,20 @@ def _build_instance(inst_sym) -> Instance:
     return instance
 
 
-def build_hierarchy(module_name: str, paths: list, include_dirs: list | None = None) -> Instance:
+def _prune(inst: Instance, globs: list) -> None:
+    inst.children = [c for c in inst.children if not any(fnmatch.fnmatchcase(c.module, g) for g in globs)]
+    for child in inst.children:
+        _prune(child, globs)
+
+
+def build_hierarchy(
+    module_name: str,
+    paths: list,
+    include_dirs: list | None = None,
+    params: dict | None = None,
+    defines: list | None = None,
+    exclude: list | None = None,
+) -> Instance:
     """Elaborate ``module_name`` as top and build its instance hierarchy.
 
     Walks the elaborated instance tree (via ``Symbol.visit``), including
@@ -400,21 +414,31 @@ def build_hierarchy(module_name: str, paths: list, include_dirs: list | None = N
         plus anything it instantiates, directly or transitively).
     :param include_dirs: Optional directories to search for ```include``
         targets that don't live alongside any file in ``paths``.
+    :param params: Parameter overrides for the top module, name -> value
+        expression as written in SystemVerilog.
+    :param defines: Preprocessor macros, ``"NAME"`` or ``"NAME=VALUE"``.
+    :param exclude: Glob patterns of module names to leave out, together with
+        everything below them.
     :returns: The root :class:`~svdoc.ir.Instance`, with ``children`` nested
         to match the real instantiation tree.
-    :raises ValueError: If any of the given files fails to parse cleanly.
+    :raises ValueError: If any of the given files fails to parse cleanly, or a
+        parameter override names no parameter of the top or has a bad value.
     :raises LookupError: If ``module_name`` isn't found as a top instance
         after elaboration.
     """
     opts = pyslang.ast.CompilationOptions()
     opts.topModules = {module_name}
+    opts.paramOverrides = [f"{name}={value}" for name, value in (params or {}).items()]
+    ppo = pyslang.parsing.PreprocessorOptions()
+    ppo.predefines = list(defines or [])
     bag = pyslang.Bag()
     bag.compilationOptions = opts
+    bag.preprocessorOptions = ppo
 
     sm = _source_manager(include_dirs)
     comp = pyslang.ast.Compilation(bag)
     for p in paths:
-        tree = pyslang.syntax.SyntaxTree.fromFile(p, sm)
+        tree = pyslang.syntax.SyntaxTree.fromFile(p, sm, bag)
         if syntax_errors(tree):
             raise ValueError(f"parse errors in {p}: {diag_text(tree)}")
         comp.addSyntaxTree(tree)
@@ -422,7 +446,15 @@ def build_hierarchy(module_name: str, paths: list, include_dirs: list | None = N
     top = next((i for i in comp.getRoot().topInstances if i.name == module_name), None)
     if top is None:
         raise LookupError(f"{module_name!r} not found as a top instance")
-    return _build_instance(top)
+    root = _build_instance(top)
+    values = {p.name: p.value for p in root.params}
+    for name, value in (params or {}).items():
+        if name not in values:
+            raise ValueError(f"{module_name} has no parameter {name!r}")
+        if values[name] in ("", "<unset>"):
+            raise ValueError(f"bad value for parameter {name} of {module_name}: {value!r}")
+    _prune(root, exclude or [])
+    return root
 
 
 def parse_interface(path: str, include_dirs: list | None = None) -> InterfaceDoc:

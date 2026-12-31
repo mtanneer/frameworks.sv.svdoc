@@ -1051,6 +1051,52 @@ def test_markdown_site_reads_well_on_github(tmp_path):
     assert "F.\n- `v`: the value\nReturns: v" in (tmp_path / "out" / "p.md").read_text()
 
 
+def test_hierarchy_exclude_param_and_define(tmp_path, capsys):
+    """#49: one configuration elaborated, chosen modules left out, from CLI and inject."""
+    src = tmp_path / "t.sv"
+    src.write_text(
+        """\
+package k;
+    typedef enum int {SMALL, BIG} cfg_t;
+endpackage
+module alu; endmodule
+module cache; endmodule
+module dbg; endmodule
+module top import k::*; #(parameter cfg_t CFG = SMALL) ();
+    alu u_alu ();
+    if (CFG == BIG) begin : g
+        cache u_cache ();
+    end
+`ifdef DEBUG
+    dbg u_dbg ();
+`endif
+endmodule
+"""
+    )
+    out = tmp_path / "h.mmd"
+    base = ["hierarchy", "top", str(src), "--out-file", str(out)]
+    main(base)
+    assert "(alu)" in out.read_text() and "(cache)" not in out.read_text() and "(dbg)" not in out.read_text()
+    main(base + ["--param", "CFG=k::BIG", "--define", "DEBUG", "--exclude", "al*"])
+    assert "(cache)" in out.read_text() and "(dbg)" in out.read_text() and "(alu)" not in out.read_text()
+
+    for bad in (["--param", "NOPE=1"], ["--param", "CFG=nothing"], ["--param", "CFG"]):
+        with pytest.raises(SystemExit) as e:
+            main(base + bad)
+        assert "parameter" in str(e.value.code) or "NAME=VALUE" in str(e.value.code)
+
+    md = tmp_path / "d.md"
+    md.write_text(
+        "<!-- svdoc:begin top hierarchy param=CFG=k::BIG define=DEBUG exclude=dbg max-depth=2 -->\n<!-- svdoc:end -->\n"
+    )
+    main(["inject", str(md), "--src", str(src)])
+    assert "(cache)" in md.read_text() and "(dbg)" not in md.read_text()
+
+    md.write_text("<!-- svdoc:begin top ports exclude=x -->\n<!-- svdoc:end -->\n")
+    with pytest.raises(SystemExit):
+        main(["inject", str(md), "--src", str(src)])
+
+
 def test_check_exit_status_only_and_parse_errors(tmp_path, capsys):
     good = tmp_path / "good.sv"
     good.write_text("/** @brief g */\nmodule good;\nendmodule\n")
