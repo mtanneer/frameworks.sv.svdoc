@@ -146,6 +146,32 @@ module fifo #(
 );
 ```
 
+### Long descriptions
+
+A comment at the very top of a file is shown on the page of the first
+construct in it, so how-it-works text can live next to the code:
+
+```systemverilog
+/*
+  fifo.sv
+
+  ## How it works
+
+  The read pointer chases the write pointer.
+*/
+
+import my_pkg::*;
+
+/** @brief A simple synchronous FIFO. */
+module fifo;
+```
+
+Write it in Markdown (Markdown pages keep it as written; HTML pages show it as
+plain preformatted text). A comment sitting directly above the `module`,
+`interface`, `package` or `class` keyword is that construct's doc comment
+instead. The filename line, `@file`, ruler lines and paragraphs containing
+`Copyright` or `SPDX-` are left out.
+
 ## Development
 
 ```

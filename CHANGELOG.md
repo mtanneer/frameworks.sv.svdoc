@@ -3,6 +3,13 @@
 All notable changes to this project are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.5.0] - 2026-12-31
+
+### Added
+- The comment at the top of a source file appears on the first construct's
+  page as its long description, Markdown kept; new `description` field on
+  `ModuleDoc`, `InterfaceDoc`, `PackageDoc` and `ClassDoc` (#50)
+
 ## [1.4.0] - 2026-12-31
 
 ### Added

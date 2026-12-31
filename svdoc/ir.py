@@ -53,12 +53,17 @@ class Port:
 
 @dataclass
 class ModuleDoc:
-    """Doc IR for a single SystemVerilog module."""
+    """Doc IR for a single SystemVerilog module.
+
+    :ivar description: Markdown text of the file's header comment, or ``None``.
+        The other ``*Doc`` classes have the same field.
+    """
 
     name: str
     doc: str | None
     params: list[Param] = field(default_factory=list)
     ports: list[Port] = field(default_factory=list)
+    description: str | None = None
 
 
 @dataclass
@@ -98,6 +103,7 @@ class InterfaceDoc:
     ports: list[Port] = field(default_factory=list)
     signals: list[Signal] = field(default_factory=list)
     modports: list[Modport] = field(default_factory=list)
+    description: str | None = None
 
 
 @dataclass
@@ -190,6 +196,7 @@ class ClassDoc:
     params: list[Param] = field(default_factory=list)
     properties: list[ClassProperty] = field(default_factory=list)
     methods: list[Subroutine] = field(default_factory=list)
+    description: str | None = None
 
 
 @dataclass
@@ -201,6 +208,7 @@ class PackageDoc:
     typedefs: list[Typedef] = field(default_factory=list)
     subroutines: list[Subroutine] = field(default_factory=list)
     classes: list[ClassDoc] = field(default_factory=list)
+    description: str | None = None
 
 
 @dataclass
