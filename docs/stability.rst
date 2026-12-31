@@ -49,6 +49,8 @@ Doxygen-style, verified against pyslang trivia:
   package, class, typedef, modport or subroutine.
 * Trailing ``///< text`` after a port, parameter, signal, enum value, struct
   field, class property or subroutine argument.
+* A comment at the top of a file that is not directly above a declaration is
+  the long description (Markdown) of the file's first construct.
 
 Visibility rule (final)
 -----------------------

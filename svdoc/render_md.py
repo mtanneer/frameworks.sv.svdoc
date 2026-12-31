@@ -21,6 +21,11 @@ def _text(doc: str | None) -> str:
     return re.sub(r"^@returns?\b[ \t]*", "Returns: ", text, flags=re.M).strip()
 
 
+def _intro(doc) -> list:
+    """Doc comment, then the file header comment (already Markdown)."""
+    return [line for text in (_text(doc.doc), getattr(doc, "description", None)) if text for line in (text, "")]
+
+
 def _row(*cells) -> str:
     """One table row; a ``|`` or line break inside a cell must not break the table."""
     return "| " + " | ".join(str(c or "").replace("|", "\\|").replace("\n", " ") for c in cells) + " |"
@@ -77,9 +82,7 @@ def render(mod: ModuleDoc, diagrams: bool = False, hierarchy: Instance | None = 
         given and it has children) as Mermaid fenced blocks.
     :param hierarchy: Root :class:`~svdoc.ir.Instance` from ``build_hierarchy``.
     """
-    lines = [f"# Module: `{mod.name}`", ""]
-    if mod.doc:
-        lines += [_text(mod.doc), ""]
+    lines = [f"# Module: `{mod.name}`", ""] + _intro(mod)
     lines += _params_section(mod.params)
     lines += _ports_section(mod.ports)
     if diagrams:
@@ -89,9 +92,7 @@ def render(mod: ModuleDoc, diagrams: bool = False, hierarchy: Instance | None = 
 
 def render_interface(iface: InterfaceDoc) -> str:
     """Render an :class:`~svdoc.ir.InterfaceDoc` to an Obsidian-friendly Markdown string."""
-    lines = [f"# Interface: `{iface.name}`", ""]
-    if iface.doc:
-        lines += [_text(iface.doc), ""]
+    lines = [f"# Interface: `{iface.name}`", ""] + _intro(iface)
     lines += _params_section(iface.params)
     lines += _ports_section(iface.ports)
 
@@ -118,9 +119,7 @@ def render_interface(iface: InterfaceDoc) -> str:
 
 def render_package(pkg: PackageDoc) -> str:
     """Render a :class:`~svdoc.ir.PackageDoc` to an Obsidian-friendly Markdown string."""
-    lines = [f"# Package: `{pkg.name}`", ""]
-    if pkg.doc:
-        lines += [_text(pkg.doc), ""]
+    lines = [f"# Package: `{pkg.name}`", ""] + _intro(pkg)
 
     for t in pkg.typedefs:
         lines.append(f"## `{t.name}`")
@@ -168,9 +167,7 @@ def render_package(pkg: PackageDoc) -> str:
 def _class_body(c: ClassDoc, level: str) -> list:
     """Shared body for a class, used by both the standalone page and package
     sections. ``level`` is the heading prefix for the class's sub-sections."""
-    lines = []
-    if c.doc:
-        lines += [_text(c.doc), ""]
+    lines = _intro(c)
     if c.extends:
         lines += [f"Extends `{c.extends}`", ""]
     for sec in _params_section(c.params):

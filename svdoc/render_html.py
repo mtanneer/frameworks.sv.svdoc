@@ -52,6 +52,13 @@ def page(title: str, body_lines: list) -> str:
     )
 
 
+def _description(doc) -> list:
+    """The file header comment, shown as written (no Markdown conversion)."""
+    if not doc.description:
+        return []
+    return [f'<div style="white-space: pre-wrap">{escape(doc.description)}</div>']
+
+
 def _type_cell(type_str: str, type_ref: str) -> str:
     if not type_ref:
         return f"<code>{escape(type_str)}</code>"
@@ -122,6 +129,7 @@ def render(mod: ModuleDoc, diagrams: bool = False, hierarchy: Instance | None = 
     lines = [f"<h1>Module: <code>{escape(mod.name)}</code></h1>"]
     if mod.doc:
         lines.append(f"<p>{escape(mod.doc)}</p>")
+    lines += _description(mod)
     lines += _params_section(mod.params)
     lines += _ports_section(mod.ports)
     if diagrams:
@@ -134,6 +142,7 @@ def render_interface(iface: InterfaceDoc) -> str:
     lines = [f"<h1>Interface: <code>{escape(iface.name)}</code></h1>"]
     if iface.doc:
         lines.append(f"<p>{escape(iface.doc)}</p>")
+    lines += _description(iface)
     lines += _params_section(iface.params)
     lines += _ports_section(iface.ports)
 
@@ -170,6 +179,7 @@ def render_package(pkg: PackageDoc) -> str:
     lines = [f"<h1>Package: <code>{escape(pkg.name)}</code></h1>"]
     if pkg.doc:
         lines.append(f"<p>{escape(pkg.doc)}</p>")
+    lines += _description(pkg)
 
     for t in pkg.typedefs:
         lines.append(f'<h2 id="{escape(t.name)}"><code>{escape(t.name)}</code></h2>')
@@ -229,6 +239,7 @@ def _class_body(c: ClassDoc, h: str) -> list:
     lines = []
     if c.doc:
         lines.append(f"<p>{escape(c.doc)}</p>")
+    lines += _description(c)
     if c.extends:
         lines.append(f"<p>Extends <code>{escape(c.extends)}</code></p>")
     for ln in _params_section(c.params):

@@ -3,7 +3,9 @@ Phase 2 (interfaces/modports).
 """
 
 import fnmatch
+import os
 import re
+import textwrap
 
 import pyslang
 
@@ -174,6 +176,45 @@ def _find_declaration(tree, kind):
     return next(m for m in tree.root.members if m.kind == kind)
 
 
+_HEADER = re.compile(r"\s*(/\*.*?\*/|//[^\n]*(?:\n[ \t]*//[^\n]*)*)", re.S)
+_DECLARES = re.compile(r"\s*(\(\*|(virtual\s+)?class\b|(macro)?module\b|interface\b|package\b)")
+_BANNER = re.compile(r"\s*([=\-*#/~_]{3,}|@file\b.*)?\s*")
+
+
+def _file_description(path: str) -> str | None:
+    """The comment at the top of the file, unless it is the doc comment of the
+    declaration that directly follows it. Markdown is kept."""
+    with open(path, encoding="utf-8-sig", errors="replace") as f:
+        source = f.read()
+    match = _HEADER.match(source)
+    if not match or _DECLARES.match(source, match.end()):
+        return None
+    raw = match[1]
+    if raw.startswith("/*"):
+        lines = raw[2:-2].split("\n")
+        lines[0] = lines[0].lstrip("*!")
+        rest = [ln for ln in lines[1:] if ln.strip()]
+        if rest and all(ln.lstrip().startswith("*") for ln in rest):  # " * text" style
+            lines[1:] = [re.sub(r"^\s*\*? ?", "", ln) for ln in lines[1:]]
+    else:
+        lines = [re.sub(r"^\s*//[/!<]? ?", "", ln) for ln in raw.split("\n")]
+    lines = [lines[0].strip(), *textwrap.dedent("\n".join(lines[1:])).split("\n")]
+
+    name = os.path.basename(path)
+    while lines and (lines[0].strip() == name or _BANNER.fullmatch(lines[0])):
+        lines.pop(0)
+    while lines and _BANNER.fullmatch(lines[-1]):
+        lines.pop()
+    paragraphs = re.split(r"\n\s*\n", "\n".join(ln.rstrip() for ln in lines))
+    text = "\n\n".join(p for p in paragraphs if "Copyright" not in p and "SPDX-" not in p)
+    return text.strip("\n") or None
+
+
+def _describe(doc, path: str):
+    doc.description = _file_description(path)
+    return doc
+
+
 def parse_module(path: str, include_dirs: list | None = None) -> ModuleDoc:
     """Parse a ``.sv`` file containing a single module declaration.
 
@@ -194,7 +235,7 @@ def parse_module(path: str, include_dirs: list | None = None) -> ModuleDoc:
     if syntax_errors(tree):
         raise ValueError(f"parse errors in {path}: {diag_text(tree)}")
 
-    return _module_doc(_find_declaration(tree, pyslang.syntax.SyntaxKind.ModuleDeclaration))
+    return _describe(_module_doc(_find_declaration(tree, pyslang.syntax.SyntaxKind.ModuleDeclaration)), path)
 
 
 def _module_doc(mod) -> ModuleDoc:
@@ -472,7 +513,7 @@ def parse_interface(path: str, include_dirs: list | None = None) -> InterfaceDoc
     if syntax_errors(tree):
         raise ValueError(f"parse errors in {path}: {diag_text(tree)}")
 
-    return _interface_doc(_find_declaration(tree, pyslang.syntax.SyntaxKind.InterfaceDeclaration))
+    return _describe(_interface_doc(_find_declaration(tree, pyslang.syntax.SyntaxKind.InterfaceDeclaration)), path)
 
 
 def _interface_doc(iface) -> InterfaceDoc:
@@ -590,7 +631,7 @@ def parse_package(path: str, include_dirs: list | None = None) -> PackageDoc:
     if syntax_errors(tree):
         raise ValueError(f"parse errors in {path}: {diag_text(tree)}")
 
-    return _package_doc(_find_declaration(tree, pyslang.syntax.SyntaxKind.PackageDeclaration))
+    return _describe(_package_doc(_find_declaration(tree, pyslang.syntax.SyntaxKind.PackageDeclaration)), path)
 
 
 def _package_doc(pkg) -> PackageDoc:
@@ -721,7 +762,7 @@ def parse_class(path: str, include_dirs: list | None = None) -> ClassDoc:
     tree = pyslang.syntax.SyntaxTree.fromFile(path, _source_manager(include_dirs))
     if syntax_errors(tree):
         raise ValueError(f"parse errors in {path}: {diag_text(tree)}")
-    return _parse_class_node(_find_declaration(tree, pyslang.syntax.SyntaxKind.ClassDeclaration))
+    return _describe(_parse_class_node(_find_declaration(tree, pyslang.syntax.SyntaxKind.ClassDeclaration)), path)
 
 
 def _parse_all(path: str, include_dirs: list | None = None) -> list:
@@ -737,4 +778,7 @@ def _parse_all(path: str, include_dirs: list | None = None) -> list:
         sk.PackageDeclaration: _package_doc,
         sk.ClassDeclaration: _parse_class_node,
     }
-    return [parsers[m.kind](m) for m in tree.root.members if m.kind in parsers]
+    docs = [parsers[m.kind](m) for m in tree.root.members if m.kind in parsers]
+    if docs:
+        _describe(docs[0], path)
+    return docs

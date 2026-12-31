@@ -1097,6 +1097,32 @@ endmodule
         main(["inject", str(md), "--src", str(src)])
 
 
+@pytest.mark.parametrize(
+    "header",
+    [
+        "/*\n  m.sv\n\n  # How it works\n\n  * first\n      code <x>\n\n  Copyright 2026 Someone\n*/\n\n",
+        "/**\n * @file m.sv\n * # How it works\n *\n * * first\n *     code <x>\n */\n\n",
+        "// ----------\n// m.sv\n// # How it works\n//\n// * first\n//     code <x>\n// ----------\n",
+    ],
+)
+def test_file_header_comment_is_the_long_description(tmp_path, header):
+    """#50: the header at the top of the file reaches the module page, Markdown kept."""
+    f = tmp_path / "m.sv"
+    f.write_text(header + "`timescale 1ns/1ns\n/** @brief Mod. */\nmodule m;\nendmodule\n")
+    mod = parse_module(str(f))
+    assert mod.doc == "@brief Mod."
+    assert mod.description == "# How it works\n\n* first\n    code <x>"
+    assert "Mod.\n\n# How it works\n\n* first\n    code <x>\n" in render(mod)
+    assert "code &lt;x&gt;</div>" in render_html(mod)
+
+
+def test_doc_comment_is_not_repeated_as_description(tmp_path):
+    f = tmp_path / "m.sv"
+    for head in ("/** @brief M. */\n", "// M.\n\n", ""):
+        f.write_text(head + "module m;\nendmodule\n")
+        assert parse_module(str(f)).description is None
+
+
 def test_check_exit_status_only_and_parse_errors(tmp_path, capsys):
     good = tmp_path / "good.sv"
     good.write_text("/** @brief g */\nmodule good;\nendmodule\n")
