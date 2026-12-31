@@ -170,7 +170,16 @@ def _inject_parser():
 
 
 def _run_hierarchy(args):
-    root = build_hierarchy(args.top_module, args.files, args.include_dir)
+    params = {}
+    for item in args.param:
+        name, eq, value = item.partition("=")
+        if not eq:
+            sys.exit(f"svdoc hierarchy: --param needs NAME=VALUE, got {item!r}")
+        params[name] = value
+    try:
+        root = build_hierarchy(args.top_module, args.files, args.include_dir, params, args.define, args.exclude)
+    except (ValueError, LookupError) as e:
+        sys.exit(f"svdoc hierarchy: {e}")
     text = _HIERARCHY_RENDERERS[args.format](root, max_depth=args.max_depth)
     out_path = pathlib.Path(args.out_file)
     out_path.write_text(text)
@@ -213,6 +222,27 @@ def _hierarchy_parser():
         type=int,
         default=render_diagram.DEFAULT_MAX_DEPTH,
         help="collapse instances deeper than this into a placeholder node",
+    )
+    ap.add_argument(
+        "--exclude",
+        action="append",
+        default=[],
+        metavar="GLOB",
+        help="leave out instances of matching modules and everything below them (repeatable)",
+    )
+    ap.add_argument(
+        "--param",
+        action="append",
+        default=[],
+        metavar="NAME=VALUE",
+        help="override a parameter of the top module (repeatable)",
+    )
+    ap.add_argument(
+        "--define",
+        action="append",
+        default=[],
+        metavar="NAME[=VALUE]",
+        help="define a preprocessor macro (repeatable)",
     )
     ap.add_argument(
         "--include-dir",

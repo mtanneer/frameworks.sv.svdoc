@@ -80,6 +80,11 @@ svdoc build my_module.sv my_interface.sv --out-dir site/ --no-diagrams
 # file (pages are named after the construct); fail instead with
 svdoc build src/*.sv --out-dir site/ --strict
 
+# block diagram of one configuration: override top parameters, set macros,
+# leave out modules (and everything below them)
+svdoc hierarchy top src/*.sv --out-file top.mmd \
+    --param CFG=my_pkg::CFG_BIG --define SYNTHESIS --exclude '*_dbg' --max-depth 2
+
 # single file: embed the module symbol diagram too
 svdoc my_module.sv --out md --diagrams
 ```
@@ -104,6 +109,16 @@ The begin marker names a construct (from the `--src` files) and a section:
 | `params` | parameter table | module, interface, class |
 | `symbol` | Mermaid box with its ports | module |
 | `hierarchy` | Mermaid instance tree | module (`--src` must hold everything it instantiates) |
+
+A `hierarchy` marker also takes the diagram options as `key=value` words
+(no spaces inside a value), repeatable except `max-depth`:
+
+```markdown
+<!-- svdoc:begin top hierarchy max-depth=2 exclude=*_dbg param=CFG=my_pkg::CFG_BIG define=SYNTHESIS -->
+<!-- svdoc:end -->
+```
+
+An enum-typed parameter needs the enum name (`my_pkg::CFG_BIG`), not its number.
 
 Markers inside fenced code blocks are ignored. `--check` writes nothing and
 exits 1 when a region is out of date. A bad marker or unknown name exits 2

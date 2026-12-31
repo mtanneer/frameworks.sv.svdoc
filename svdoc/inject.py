@@ -12,10 +12,10 @@ import warnings
 
 from .ir import ModuleDoc
 from .parser import _parse_all, build_hierarchy
-from .render_diagram import render_hierarchy_mermaid, render_module_symbol_mermaid
+from .render_diagram import DEFAULT_MAX_DEPTH, render_hierarchy_mermaid, render_module_symbol_mermaid
 from .render_md import _params_section, _ports_section
 
-_BEGIN = re.compile(r"<!--\s*svdoc:begin\s+(\S+)\s+(\S+?)\s*-->")
+_BEGIN = re.compile(r"<!--\s*svdoc:begin\s+(\S+)\s+(\S+?)((?:\s+\S+?)*?)\s*-->")
 _END = re.compile(r"<!--\s*svdoc:end\s*-->")
 _FENCE = re.compile(r"(`{3,}|~{3,})(.*)")
 _TABLES = {"ports": _ports_section, "params": _params_section}
@@ -33,7 +33,28 @@ def index_sources(paths: list, include_dirs: list | None = None) -> dict:
     return docs
 
 
-def _section(name: str, section: str, docs: dict, src: list, include_dirs) -> list:
+def _hierarchy_options(options: list):
+    """``key=value`` words of a hierarchy marker -> (max_depth, build_hierarchy kwargs)."""
+    max_depth, params, defines, exclude = DEFAULT_MAX_DEPTH, {}, [], []
+    for word in options:
+        key, eq, value = word.partition("=")
+        if key == "max-depth" and value.isdigit():
+            max_depth = int(value)
+        elif key == "exclude" and value:
+            exclude.append(value)
+        elif key == "define" and value:
+            defines.append(value)
+        elif key == "param" and "=" in value:
+            params.update([value.split("=", 1)])
+        else:
+            usage = "max-depth=N, exclude=GLOB, param=NAME=VALUE, define=NAME"
+            raise ValueError(f"bad hierarchy option '{word}' ({usage})")
+    return max_depth, {"params": params, "defines": defines, "exclude": exclude}
+
+
+def _section(name: str, section: str, options: list, docs: dict, src: list, include_dirs) -> list:
+    if options and section != "hierarchy":
+        raise ValueError(f"section '{section}' takes no options")
     if section not in SECTIONS:
         raise ValueError(f"unknown section '{section}' (one of: {', '.join(SECTIONS)})")
     doc = docs.get(name)
@@ -50,7 +71,8 @@ def _section(name: str, section: str, docs: dict, src: list, include_dirs) -> li
     if section == "symbol":
         diagram = render_module_symbol_mermaid(doc)
     else:
-        diagram = render_hierarchy_mermaid(build_hierarchy(name, src, include_dirs))
+        max_depth, kwargs = _hierarchy_options(options)
+        diagram = render_hierarchy_mermaid(build_hierarchy(name, src, include_dirs, **kwargs), max_depth=max_depth)
     return ["```mermaid", *diagram.rstrip().split("\n"), "```"]
 
 
@@ -64,18 +86,18 @@ def inject_text(text: str, docs: dict, src: list, include_dirs: list | None = No
     nl = "\r\n" if "\r\n" in text else "\n"
     out, stale, regions = [], [], 0
     fence = None
-    region = None  # (line number, name, section, indent, old lines)
+    region = None  # (line number, name, section, options, indent, old lines)
     for number, line in enumerate(text.splitlines(keepends=True), 1):
         stripped = line.strip()
         if region:
             if _BEGIN.fullmatch(stripped):
                 raise ValueError(f"line {number}: svdoc:begin inside the region opened on line {region[0]}")
             if not _END.fullmatch(stripped):
-                region[4].append(line)
+                region[5].append(line)
                 continue
-            start, name, section, indent, old = region
+            start, name, section, options, indent, old = region
             try:
-                new = [indent + ln + nl for ln in _section(name, section, docs, src, include_dirs)]
+                new = [indent + ln + nl for ln in _section(name, section, options, docs, src, include_dirs)]
             except (ValueError, LookupError) as e:
                 raise ValueError(f"line {start}: {e}") from e
             if new != old:
@@ -96,7 +118,7 @@ def inject_text(text: str, docs: dict, src: list, include_dirs: list | None = No
             begin = _BEGIN.fullmatch(stripped)
             if not begin:
                 raise ValueError(f"line {number}: bad svdoc marker: {stripped}")
-            region = (number, begin[1], begin[2], line[: len(line) - len(line.lstrip())], [])
+            region = (number, begin[1], begin[2], begin[3].split(), line[: len(line) - len(line.lstrip())], [])
     if region:
         raise ValueError(f"line {region[0]}: svdoc:begin without svdoc:end")
     return "".join(out), regions, stale

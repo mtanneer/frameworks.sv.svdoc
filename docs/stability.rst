@@ -13,12 +13,13 @@ Stable
   and their documented flags (``--out``, ``--fix``, ``--diagrams``,
   ``--include-dir``, ``--out-dir``, ``--format``, ``--no-diagrams``,
   ``--strict``, ``--out-file``, ``--max-depth``, ``--only``, ``--coverage``,
-  ``--src``, ``--check``). Exit status: non-zero on error; ``check`` exits 1
+  ``--src``, ``--check``, ``--exclude``, ``--param``, ``--define``). Exit status: non-zero on error; ``check`` exits 1
   for undocumented items, ``inject --check`` exits 1 for stale regions, and
   both exit 2 when a file does not parse.
 * **Markdown markers**: ``<!-- svdoc:begin NAME SECTION -->`` /
   ``<!-- svdoc:end -->`` and the section names ``ports``, ``params``,
-  ``symbol``, ``hierarchy``.
+  ``symbol``, ``hierarchy``; on ``hierarchy`` the options ``max-depth=``,
+  ``exclude=``, ``param=`` and ``define=``.
 * **Python API** (documented in :doc:`api`): ``parse_module``,
   ``parse_interface``, ``parse_package``, ``parse_class``, ``parse_file``,
   ``resolve_types``, ``build_hierarchy``, ``fix_file``, ``build_site``, the
