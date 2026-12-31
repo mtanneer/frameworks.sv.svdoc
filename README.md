@@ -61,6 +61,10 @@ svdoc my_module.sv --fix
 svdoc check src/*.sv --include-dir include --coverage
 svdoc check src/*.sv --only 'src/core/*'   # check just the matching paths
 
+# keep hand-written Markdown in step with the RTL (see "Generated sections")
+svdoc inject README.md docs/*.md --src src/*.sv --include-dir include
+svdoc inject README.md docs/*.md --src src/*.sv --include-dir include --check  # CI
+
 # build a full linked HTML site from many files (any directory layout)
 svdoc build my_module.sv my_interface.sv my_package.sv --out-dir site/
 
@@ -78,6 +82,31 @@ svdoc build src/*.sv --out-dir site/ --strict
 # single file: embed the module symbol diagram too
 svdoc my_module.sv --out md --diagrams
 ```
+
+## Generated sections
+
+`svdoc inject` rewrites only what sits between a pair of HTML comment markers,
+so the rest of a page stays yours:
+
+```markdown
+## Ports
+
+<!-- svdoc:begin fifo ports -->
+<!-- svdoc:end -->
+```
+
+The begin marker names a construct (from the `--src` files) and a section:
+
+| Section | Content | Works on |
+|---|---|---|
+| `ports` | port table | module, interface |
+| `params` | parameter table | module, interface, class |
+| `symbol` | Mermaid box with its ports | module |
+| `hierarchy` | Mermaid instance tree | module (`--src` must hold everything it instantiates) |
+
+Markers inside fenced code blocks are ignored. `--check` writes nothing and
+exits 1 when a region is out of date. A bad marker or unknown name exits 2
+and no file is written.
 
 ## Example output
 

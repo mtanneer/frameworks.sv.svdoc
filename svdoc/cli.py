@@ -10,7 +10,8 @@ import sys
 from . import render_diagram, render_html, render_md
 from .build import build_site
 from .check import check_files
-from .fixer import fix_file
+from .fixer import _write_atomic, fix_file
+from .inject import SECTIONS, index_sources, inject_text
 from .ir import ClassDoc, InterfaceDoc, ModuleDoc, PackageDoc
 from .parser import build_hierarchy, parse_file, resolve_types
 
@@ -109,6 +110,56 @@ def _check_parser():
         help="check only the given files whose path matches (repeatable)",
     )
     ap.add_argument("--coverage", action="store_true", help="also print the percentage of documented items")
+    ap.add_argument(
+        "--include-dir",
+        action="append",
+        default=[],
+        help="directory to search for `include targets not alongside the including file (repeatable)",
+    )
+    return ap
+
+
+def _run_inject(args):
+    results, errors = [], []
+    try:
+        docs = index_sources(args.src, args.include_dir)
+        for path in args.markdown:
+            try:
+                text = pathlib.Path(path).read_bytes().decode("utf-8")
+                results.append((path, *inject_text(text, docs, args.src, args.include_dir)))
+            except ValueError as e:
+                errors.append(f"{path}: {e}")
+    except (ValueError, OSError, RuntimeError) as e:
+        errors.append(str(e))
+    if errors:  # all or nothing: never leave half the pages updated
+        for e in errors:
+            print(f"svdoc inject: {e}", file=sys.stderr)
+        sys.exit(2)
+
+    stale_total = 0
+    for path, text, _, stale in results:
+        stale_total += len(stale)
+        if args.check:
+            for s in stale:
+                print(f"{path}: out of date: {s}")
+        elif stale:
+            _write_atomic(path, text.encode("utf-8"))
+            print(f"updated {path}: {len(stale)} region(s)")
+    regions = sum(r[2] for r in results)
+    print(f"{regions} region(s) in {len(results)} file(s), {stale_total} {'out of date' if args.check else 'changed'}")
+    if args.check and stale_total:
+        sys.exit(1)
+
+
+def _inject_parser():
+    ap = argparse.ArgumentParser(
+        prog="svdoc inject",
+        description="Fill <!-- svdoc:begin NAME SECTION --> ... <!-- svdoc:end --> regions of Markdown files. "
+        f"SECTION: {', '.join(SECTIONS)}. Exit status: 0 ok, 1 --check found a stale region, 2 error.",
+    )
+    ap.add_argument("markdown", nargs="+", help="Markdown files to update in place")
+    ap.add_argument("--src", nargs="+", action="extend", required=True, help=".sv files the regions refer to")
+    ap.add_argument("--check", action="store_true", help="write nothing; exit 1 if any region is out of date")
     ap.add_argument(
         "--include-dir",
         action="append",
@@ -243,6 +294,10 @@ def main(argv=None):
 
     if argv and argv[0] == "check":
         _run_check(_check_parser().parse_args(argv[1:]))
+        return
+
+    if argv and argv[0] == "inject":
+        _run_inject(_inject_parser().parse_args(argv[1:]))
         return
 
     if argv and argv[0] == "hierarchy":

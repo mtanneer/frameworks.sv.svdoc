@@ -188,14 +188,18 @@ def fix_file(path: str, include_dirs: list | None = None) -> bool:
     if syntax_errors(check):
         raise ValueError(f"--fix would corrupt {path}: {diag_text(check)}; file left unchanged")
 
-    # atomic write: temp file in same dir, then rename
+    _write_atomic(path, text)
+    return True
+
+
+def _write_atomic(path: str, data: bytes) -> None:
+    """Temp file in the same dir, then rename; keeps the file mode."""
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(path)))
     try:
         with os.fdopen(fd, "wb") as f:
-            f.write(text)
+            f.write(data)
         os.chmod(tmp, os.stat(path).st_mode)
         os.replace(tmp, path)
     except BaseException:
         os.unlink(tmp)
         raise
-    return True

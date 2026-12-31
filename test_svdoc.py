@@ -977,6 +977,61 @@ endmodule
     assert "coverage: " in out
 
 
+def test_inject_fills_regions_and_check_detects_drift(tmp_path, capsys):
+    """#47: regions are filled from source; --check writes nothing and fails on drift."""
+    src = tmp_path / "top.sv"
+    src.write_text(
+        "module leaf (input logic a);\nendmodule\n"
+        "module top (\n    input logic clk  ///< Clock\n);\n    leaf u (.a(clk));\nendmodule\n"
+    )
+    md = tmp_path / "doc.md"
+    example = "```\n<!-- svdoc:begin nothing ports -->\n```\n"
+    regions = "".join(
+        f"<!-- svdoc:begin top {s} -->\nold\n<!-- svdoc:end -->\n" for s in ("ports", "params", "symbol", "hierarchy")
+    )
+    md.write_bytes((example + regions).replace("\n", "\r\n").encode())
+    args = ["inject", str(md), "--src", str(src)]
+
+    before = md.read_bytes()
+    with pytest.raises(SystemExit) as e:
+        main(args + ["--check"])
+    assert e.value.code == 1 and md.read_bytes() == before
+    assert "top ports" in capsys.readouterr().out
+
+    main(args)
+    out = md.read_bytes().decode()
+    assert "| `clk` | input | `logic` | Clock |\r\n" in out and "old" not in out
+    assert "*No params.*" in out and "(leaf)" in out and "flowchart LR" in out
+    assert out.startswith(example.replace("\n", "\r\n"))  # the fenced example is untouched
+    main(args + ["--check"])  # now up to date
+
+    src.write_text(src.read_text().replace("///< Clock", "///< Core clock"))
+    with pytest.raises(SystemExit) as e:
+        main(args + ["--check"])
+    assert e.value.code == 1
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "<!-- svdoc:begin m ports -->\n",
+        "<!-- svdoc:begin gone ports -->\n<!-- svdoc:end -->\n",
+        "<!-- svdoc:begin m nothing -->\n<!-- svdoc:end -->\n",
+        "<!-- svdoc:begin m -->\n<!-- svdoc:end -->\n",
+    ],
+)
+def test_inject_errors_write_nothing(tmp_path, body):
+    src = tmp_path / "m.sv"
+    src.write_text("module m;\nendmodule\n")
+    good, bad = tmp_path / "good.md", tmp_path / "bad.md"
+    good.write_text("<!-- svdoc:begin m ports -->\n<!-- svdoc:end -->\n")
+    bad.write_text(body)
+    with pytest.raises(SystemExit) as e:
+        main(["inject", str(good), str(bad), "--src", str(src)])
+    assert e.value.code == 2
+    assert good.read_text() == "<!-- svdoc:begin m ports -->\n<!-- svdoc:end -->\n"
+
+
 def test_check_exit_status_only_and_parse_errors(tmp_path, capsys):
     good = tmp_path / "good.sv"
     good.write_text("/** @brief g */\nmodule good;\nendmodule\n")
