@@ -3,6 +3,19 @@
 All notable changes to this project are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.3.0] - 2026-12-31
+
+### Changed
+- `build --format md`: `index.md` uses relative Markdown links instead of
+  `[[wikilinks]]` (which GitHub does not render) and is grouped by source
+  folder (#48)
+- Markdown output no longer prints `@brief`; `@param` lines become a list and
+  `@return` becomes "Returns:"
+
+### Fixed
+- A `|` or line break in a description or default no longer breaks a Markdown
+  table; a missing default is an empty cell instead of two backticks
+
 ## [1.2.0] - 2026-12-31
 
 ### Added
